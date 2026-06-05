@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AURA Sign-to-Speech | SyntecxHub</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Share+Tech+Mono&family=Rajdhani:wght@300;400;600&display=swap" rel="stylesheet"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#03060f;--cyan:#00f5ff;--mag:#ff00cc;--gold:#ffd700;
+  --grn:#00ff88;--red:#ff2244;--wht:#ddeeff;
+  --panel:rgba(0,12,28,0.88);--border:rgba(0,245,255,0.13);
+}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg)}
+body{font-family:'Share Tech Mono',monospace;color:var(--wht);cursor:none}
+
+canvas{position:fixed;top:0;left:0;width:100%;height:100%}
+#cv-bg{z-index:0}
+#cv-hand{z-index:2;pointer-events:none}
+
+#scanlines{position:fixed;inset:0;z-index:3;pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.04) 2px,rgba(0,0,0,0.04) 4px)}
+#vignette{position:fixed;inset:0;z-index:3;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 50%,transparent 45%,rgba(0,0,0,0.7) 100%)}
+
+/* ── TOP BAR ── */
+#top-bar{position:fixed;top:0;left:0;right:0;height:60px;z-index:10;
+  display:flex;align-items:center;justify-content:space-between;padding:0 24px;
+  background:linear-gradient(180deg,rgba(0,6,18,0.98),transparent);
+  border-bottom:1px solid var(--border)}
+.logo-wrap{display:flex;align-items:center;gap:12px}
+.logo-txt{font-family:'Orbitron',sans-serif;font-size:.88rem;font-weight:700;letter-spacing:3px}
+.logo-txt em{color:var(--cyan);font-style:normal}
+.logo-sub{font-size:.4rem;color:rgba(0,245,255,0.35);letter-spacing:5px;display:block;margin-top:2px}
+.hdr-c{font-family:'Orbitron',sans-serif;text-align:center}
+.hdr-title{font-size:.9rem;font-weight:900;letter-spacing:6px;
+  background:linear-gradient(90deg,var(--cyan),var(--mag));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.hdr-sub{font-size:.38rem;color:rgba(0,245,255,0.3);letter-spacing:5px;margin-top:2px}
+.hdr-r{display:flex;align-items:center;gap:16px}
+.dev-name{font-family:'Orbitron',sans-serif;font-size:.58rem;letter-spacing:3px;color:var(--cyan);
+  border-right:1px solid var(--border);padding-right:16px}
+.dev-name span{display:block;font-size:.36rem;color:rgba(0,245,255,0.32);letter-spacing:4px;margin-bottom:1px}
+#fps-el{font-size:.58rem;color:rgba(0,245,255,0.4);letter-spacing:2px}
+#status-pill{padding:3px 12px;border:1px solid currentColor;font-family:'Orbitron',sans-serif;
+  font-size:.5rem;letter-spacing:3px;color:var(--grn);transition:all .3s}
+
+/* ── MAIN LAYOUT ── */
+#main{position:fixed;top:68px;bottom:52px;left:0;right:0;z-index:8;
+  display:grid;grid-template-columns:260px 1fr 260px;gap:14px;padding:14px}
+
+/* ── PANELS ── */
+.panel{background:var(--panel);border:1px solid var(--border);
+  border-radius:2px;padding:14px;backdrop-filter:blur(18px);position:relative;overflow:hidden}
+.panel::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--cyan),transparent);opacity:.4}
+.p-hdr{font-family:'Orbitron',sans-serif;font-size:.46rem;letter-spacing:4px;
+  color:var(--cyan);margin-bottom:12px;padding-bottom:7px;border-bottom:1px solid var(--border)}
+.bracket{position:absolute;width:10px;height:10px;border-color:var(--cyan);border-style:solid;opacity:.6}
+.bracket.tl{top:4px;left:4px;border-width:1px 0 0 1px}
+.bracket.tr{top:4px;right:4px;border-width:1px 1px 0 0}
+.bracket.bl{bottom:4px;left:4px;border-width:0 0 1px 1px}
+.bracket.br{bottom:4px;right:4px;border-width:0 1px 1px 0}
+
+/* ── LEFT — Sign Dictionary ── */
+#left-panel{overflow-y:auto}
+#left-panel::-webkit-scrollbar{width:2px}
+#left-panel::-webkit-scrollbar-thumb{background:var(--cyan)}
+.sign-item{display:flex;align-items:center;gap:10px;padding:6px 4px;
+  border-bottom:1px solid rgba(0,245,255,0.05);transition:all .2s}
+.sign-item:last-child{border:none}
+.sign-item.active{background:rgba(0,245,255,0.08);padding:6px 8px;margin:0 -4px;
+  border-radius:2px;border-color:transparent}
+.sign-gesture{font-size:1.4rem;width:32px;text-align:center;filter:drop-shadow(0 0 4px rgba(0,245,255,0.3))}
+.sign-info{flex:1}
+.sign-name{font-size:.56rem;color:rgba(220,240,255,0.85);letter-spacing:1px}
+.sign-phrase{font-size:.48rem;color:var(--gold);letter-spacing:1px;margin-top:1px}
+.sign-hold{font-size:.4rem;color:rgba(0,245,255,0.35);letter-spacing:1px;margin-top:1px}
+
+/* ── CENTER — Camera + Output ── */
+#center-panel{display:flex;flex-direction:column;gap:12px}
+#cam-box{flex:1;position:relative;border:1px solid var(--border);border-radius:2px;overflow:hidden;background:#000;min-height:0}
+#video{width:100%;height:100%;object-fit:cover;display:block;transform:scaleX(-1);opacity:0}
+#cam-canvas{position:absolute;top:0;left:0;width:100%;height:100%;transform:scaleX(-1)}
+.cam-corner{position:absolute;width:16px;height:16px;border-color:var(--cyan);border-style:solid;z-index:2}
+.cam-corner.tl{top:6px;left:6px;border-width:2px 0 0 2px}
+.cam-corner.tr{top:6px;right:6px;border-width:2px 2px 0 0}
+.cam-corner.bl{bottom:6px;left:6px;border-width:0 0 2px 2px}
+.cam-corner.br{bottom:6px;right:6px;border-width:0 2px 2px 0}
+#cam-label{position:absolute;top:10px;left:50%;transform:translateX(-50%);
+  font-family:'Orbitron',sans-serif;font-size:.5rem;letter-spacing:3px;
+  color:rgba(0,245,255,0.5);z-index:2;white-space:nowrap}
+
+/* Output box */
+#output-box{background:rgba(0,8,20,0.9);border:1px solid var(--border);
+  border-radius:2px;padding:14px;min-height:90px;position:relative}
+#output-text{font-family:'Orbitron',sans-serif;font-size:1.4rem;font-weight:700;
+  letter-spacing:3px;color:var(--cyan);text-shadow:0 0 20px var(--cyan);
+  min-height:2rem;word-break:break-all;line-height:1.4}
+#output-text .cursor-blink{animation:blink .8s steps(1) infinite;color:var(--mag)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+#output-sub{font-size:.58rem;color:rgba(0,245,255,0.4);letter-spacing:2px;margin-top:6px}
+.output-btns{display:flex;gap:8px;margin-top:10px}
+.out-btn{padding:6px 16px;background:transparent;border:1px solid;
+  font-family:'Share Tech Mono',monospace;font-size:.58rem;letter-spacing:2px;
+  cursor:pointer;transition:all .25s;pointer-events:all}
+.out-btn.speak{border-color:var(--grn);color:var(--grn)}
+.out-btn.speak:hover{background:var(--grn);color:var(--bg)}
+.out-btn.clear{border-color:var(--red);color:var(--red)}
+.out-btn.clear:hover{background:var(--red);color:var(--bg)}
+.out-btn.space{border-color:var(--gold);color:var(--gold)}
+.out-btn.space:hover{background:var(--gold);color:var(--bg)}
+
+/* ── RIGHT — Detection + Hold bar ── */
+#right-panel{display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+#right-panel::-webkit-scrollbar{width:2px}
+#right-panel::-webkit-scrollbar-thumb{background:var(--cyan)}
+
+#detected-big{text-align:center;margin-bottom:14px}
+#det-emoji{font-size:4rem;margin-bottom:6px;filter:drop-shadow(0 0 16px var(--cyan));transition:all .3s}
+#det-name{font-family:'Orbitron',sans-serif;font-size:.72rem;font-weight:700;
+  letter-spacing:2px;color:var(--cyan);text-shadow:0 0 16px var(--cyan);min-height:1rem;transition:all .25s}
+#det-phrase{font-size:.6rem;color:var(--gold);letter-spacing:1px;margin-top:5px;min-height:.9rem}
+
+/* Hold progress */
+#hold-section{margin-top:12px}
+.hold-lbl{font-size:.46rem;color:rgba(200,230,255,0.35);letter-spacing:2px;
+  display:flex;justify-content:space-between;margin-bottom:5px}
+#hold-track{height:5px;background:rgba(0,245,255,0.08);border-radius:3px;overflow:hidden;position:relative}
+#hold-fill{height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--mag));
+  border-radius:3px;transition:width .08s linear}
+#hold-track::after{content:'';position:absolute;top:0;right:0;bottom:0;width:1px;background:rgba(0,245,255,0.3)}
+
+/* Conf bar */
+#conf-section{margin-top:10px}
+.conf-lbl{font-size:.46rem;color:rgba(200,230,255,0.32);letter-spacing:2px;
+  display:flex;justify-content:space-between;margin-bottom:4px}
+#conf-track{height:1px;background:rgba(0,245,255,0.08)}
+#conf-fill{height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--grn));transition:width .2s}
+
+/* ── TEXT TO SIGN TRANSLATOR INTERFACE ── */
+#t2s-section {border-top:1px solid var(--border);margin-top:14px;padding-top:14px}
+.t2s-input-wrap {display:flex;gap:6px;margin-top:8px}
+.t2s-input {flex:1;background:rgba(0,6,18,0.6);border:1px solid rgba(0,245,255,0.2);
+  font-family:'Share Tech Mono',monospace;font-size:.65rem;padding:6px;color:#00f5ff;outline:none}
+.t2s-input:focus {border-color:var(--cyan)}
+.t2s-btn {padding:0 12px;background:transparent;border:1px solid var(--cyan);color:var(--cyan);
+  font-family:'Orbitron',sans-serif;font-size:.52rem;letter-spacing:1px;cursor:pointer;transition:all .2s}
+.t2s-btn:hover {background:var(--cyan);color:var(--bg)}
+#t2s-display-window {margin-top:10px;height:85px;background:rgba(0,4,12,0.7);
+  border:1px solid rgba(0,245,255,0.08);display:flex;flex-direction:column;align-items:center;
+  justify-content:center;position:relative}
+#t2s-visual {font-size:3rem;filter:drop-shadow(0 0 10px var(--cyan))}
+#t2s-lbl {font-size:.48rem;color:var(--gold);letter-spacing:1px;margin-top:2px;min-height:.6rem;text-align:center}
+
+#recent-signs{margin-top:14px}
+#recent-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.recent-tag{font-size:.52rem;padding:3px 8px;border:1px solid rgba(0,245,255,0.2);
+  color:rgba(0,245,255,0.6);letter-spacing:1px}
+
+/* AI speak notification */
+#ai-notify{position:fixed;bottom:60px;left:50%;transform:translateX(-50%);
+  font-family:'Orbitron',sans-serif;font-size:.68rem;letter-spacing:4px;
+  color:var(--cyan);text-shadow:0 0 12px var(--cyan);z-index:20;
+  white-space:nowrap;opacity:0;transition:opacity .4s;pointer-events:none}
+
+/* ── BOTTOM BAR ── */
+#bot-bar{position:fixed;bottom:0;left:0;right:0;height:48px;z-index:10;
+  display:flex;align-items:center;justify-content:space-between;padding:0 24px;
+  background:linear-gradient(0deg,rgba(0,6,18,0.98),transparent);
+  border-top:1px solid var(--border)}
+#spoken-log{display:flex;gap:12px;align-items:center;overflow:hidden;flex:1}
+.spoken-tag{font-size:.6rem;padding:2px 10px;border:1px solid rgba(0,255,136,0.25);
+  color:var(--grn);letter-spacing:1px;animation:fadeUp .3s ease;white-space:nowrap}
+@keyframes fadeUp{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+#bot-right{font-family:'Orbitron',sans-serif;font-size:.4rem;
+  color:rgba(0,245,255,0.22);letter-spacing:3px;white-space:nowrap}
+
+/* ── CURSOR ── */
+#cur{position:fixed;width:16px;height:16px;border:1px solid var(--cyan);border-radius:50%;
+  pointer-events:none;z-index:9999;transform:translate(-50%,-50%)}
+#cur2{position:fixed;width:3px;height:3px;background:var(--cyan);border-radius:50%;
+  pointer-events:none;z-index:9999;transform:translate(-50%,-50%)}
+
+/* ── START SCREEN ── */
+#start-screen{position:fixed;inset:0;z-index:500;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:24px;
+  background:radial-gradient(ellipse at 50% 40%,rgba(0,15,40,0.99),rgba(3,6,15,1))}
+.s-ring{position:absolute;border-radius:50%;border:1px solid rgba(0,245,255,0.07);animation:rp 4s ease-in-out infinite}
+.s-ring:nth-child(1){width:280px;height:280px}
+.s-ring:nth-child(2){width:460px;height:460px;animation-delay:.9s}
+.s-ring:nth-child(3){width:640px;height:640px;animation-delay:1.8s}
+@keyframes rp{0%,100%{opacity:.3}50%{opacity:.07}}
+.s-content{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:20px}
+#start-screen h1{font-family:'Orbitron',sans-serif;font-size:2.8rem;font-weight:900;
+  letter-spacing:10px;background:linear-gradient(135deg,var(--cyan),var(--mag));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+  animation:shimmer 3s linear infinite;background-size:200%}
+@keyframes shimmer{0%{background-position:0%}100%{background-position:200%}}
+.s-tag{font-family:'Rajdhani',sans-serif;font-size:.9rem;color:rgba(0,245,255,0.4);letter-spacing:5px}
+.s-desc{font-size:.65rem;color:rgba(200,230,255,0.3);letter-spacing:2px;text-align:center;
+  max-width:400px;line-height:2}
+#load-status{font-family:'Orbitron',sans-serif;font-size:.56rem;color:var(--cyan);
+  letter-spacing:4px;min-height:1rem;text-align:center}
+.btn-boot{padding:14px 48px;background:transparent;border:1px solid var(--cyan);
+  color:var(--cyan);font-family:'Orbitron',sans-serif;font-size:.75rem;letter-spacing:5px;
+  cursor:pointer;position:relative;overflow:hidden;transition:all .3s;
+  box-shadow:0 0 18px rgba(0,245,255,0.08)}
+.btn-boot::before{content:'';position:absolute;inset:0;background:var(--cyan);
+  transform:scaleX(0);transform-origin:left;transition:transform .3s}
+.btn-boot:hover::before{transform:scaleX(1)}
+.btn-boot:hover{color:var(--bg)}
+.btn-boot span{position:relative;z-index:1}
+#err-txt{font-size:.6rem;color:var(--red);text-align:center;display:none;max-width:360px}
+.s-footer{font-family:'Orbitron',sans-serif;font-size:.36rem;color:rgba(0,245,255,0.18);letter-spacing:5px}
+#user-name:focus{border-color:rgba(0,245,255,0.7);box-shadow:0 0 12px rgba(0,245,255,0.15)}
+#user-name::placeholder{color:rgba(0,245,255,0.2)}
+
+/* ── RESPONSIVE ── */
+@media (max-width: 1100px){
+  #main{grid-template-columns:1fr;overflow-y:auto;top:60px;bottom:50px}
+  #left-panel,#right-panel{max-height:340px}
+  #output-text{font-size:1rem}
+  .hdr-title{font-size:.7rem;letter-spacing:3px}
+}
+@media (max-width: 700px){
+  #top-bar,#bot-bar{padding:0 10px}
+  .logo-txt,.dev-name,#fps-el{display:none}
+  #main{padding:8px;gap:8px}
+  #start-screen h1{font-size:2rem}
+  .s-desc{max-width:90%;font-size:.58rem}
+}
+</style>
+</head>
+<body>
+<div id="cur"></div><div id="cur2"></div>
+<canvas id="cv-bg"></canvas>
+<div id="scanlines"></div>
+<div id="vignette"></div>
+
+<div id="top-bar">
+  <div class="logo-wrap">
+    <svg width="32" height="32" viewBox="0 0 80 80" fill="none">
+      <defs><linearGradient id="slg" x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse"><stop stop-color="#00f5ff"/><stop offset="1" stop-color="#0088cc"/></linearGradient></defs>
+      <path d="M40 8C22 8 8 22 8 40c0 12 6 23 16 30" stroke="url(#slg)" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+      <path d="M40 72c18 0 32-14 32-32 0-12-6-23-16-30" stroke="url(#slg)" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+      <path d="M52 26c0-6-6-10-12-10s-12 4-12 11c0 7 6 10 12 12s12 5 12 12c0 7-6 13-12 13s-12-4-12-10" stroke="url(#slg)" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+    </svg>
+    <div class="logo-txt">SYNTECX<em>HUB</em><span class="logo-sub">CREATE · THINK · SOLVE</span></div>
+  </div>
+  <div class="hdr-c">
+    <div class="hdr-title">AURA · SIGN TO SPEECH</div>
+    <div class="hdr-sub">REAL-TIME GESTURE VOICE SYSTEM · PROJECT 2</div>
+  </div>
+  <div class="hdr-r">
+    <div class="dev-name"><span>DEVELOPER</span>ARKADYUTI BISWAS</div>
+    <span id="fps-el">-- FPS</span>
+    <span id="status-pill">OFFLINE</span>
+  </div>
+</div>
+
+<div id="main">
+  <div class="panel" id="left-panel">
+    <div class="bracket tl"></div><div class="bracket tr"></div>
+    <div class="bracket bl"></div><div class="bracket br"></div>
+    <div class="p-hdr">◈ SIGN DICTIONARY</div>
+    <div id="sign-list"></div>
+  </div>
+
+  <div id="center-panel">
+    <div id="cam-box" class="panel" style="padding:0">
+      <div class="cam-corner tl"></div><div class="cam-corner tr"></div>
+      <div class="cam-corner bl"></div><div class="cam-corner br"></div>
+      <div id="cam-label">◉ LIVE · HAND TRACKING</div>
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="cam-canvas"></canvas>
+    </div>
+    <div id="output-box">
+      <div class="bracket tl"></div><div class="bracket tr"></div>
+      <div class="bracket bl"></div><div class="bracket br"></div>
+      <div class="p-hdr" style="margin-bottom:8px">◈ SPEECH OUTPUT</div>
+      <div id="output-text"><span id="output-words"></span><span class="cursor-blink">▌</span></div>
+      <div id="output-sub">Hold a sign for 1.2s to confirm · Words appear here</div>
+      <div class="output-btns">
+        <button class="out-btn speak" onclick="speakOutput()">▶ SPEAK</button>
+        <button class="out-btn space" onclick="addSpace()">SPACE</button>
+        <button class="out-btn clear" onclick="clearOutput()">✕ CLEAR</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="right-panel">
+    <div class="bracket tl"></div><div class="bracket tr"></div>
+    <div class="bracket bl"></div><div class="bracket br"></div>
+    
+    <div class="p-hdr">◈ DETECTION</div>
+    <div id="detected-big">
+      <div id="det-emoji">🤚</div>
+      <div id="det-name">WAITING</div>
+      <div id="det-phrase">Show hand to camera</div>
+    </div>
+    <div id="hold-section">
+      <div class="hold-lbl"><span>HOLD TO CONFIRM</span><span id="hold-pct">0%</span></div>
+      <div id="hold-track"><div id="hold-fill"></div></div>
+    </div>
+    <div id="conf-section">
+      <div class="conf-lbl"><span>CONFIDENCE</span><span id="conf-pct">0%</span></div>
+      <div id="conf-track"><div id="conf-fill"></div></div>
+    </div>
+
+    <div id="t2s-section">
+      <div class="p-hdr">◈ TEXT TO SIGN TRANSLATOR</div>
+      <div class="t2s-input-wrap">
+        <input type="text" id="t2s-input" class="t2s-input" placeholder="Type word/phrase..." onkeydown="if(event.key==='Enter')translateTextToSign()"/>
+        <button class="t2s-btn" onclick="translateTextToSign()">GO</button>
+      </div>
+      <div id="t2s-display-window">
+        <div id="t2s-visual">⌨️</div>
+        <div id="t2s-lbl">Ready to Translate</div>
+      </div>
+    </div>
+
+    <div id="recent-signs">
+      <div class="p-hdr" style="margin-top:8px">◈ RECENTLY SPOKEN</div>
+      <div id="recent-list"></div>
+    </div>
+  </div>
+</div>
+
+<div id="ai-notify"></div>
+
+<div id="bot-bar">
+  <div id="spoken-log"></div>
+  <div id="bot-right">AURA SIGN-TO-SPEECH · SYNTECXHUB · MEDIAPIPE HANDS · WEB SPEECH API</div>
+</div>
+
+<div id="start-screen">
+  <div class="s-ring"></div><div class="s-ring"></div><div class="s-ring"></div>
+  <div class="s-content">
+    <svg width="60" height="60" viewBox="0 0 80 80" fill="none">
+      <defs><linearGradient id="slg2" x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse"><stop stop-color="#00f5ff"/><stop offset="1" stop-color="#ff00cc"/></linearGradient></defs>
+      <path d="M40 8C22 8 8 22 8 40c0 12 6 23 16 30" stroke="url(#slg2)" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+      <path d="M40 72c18 0 32-14 32-32 0-12-6-23-16-30" stroke="url(#slg2)" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+      <path d="M52 26c0-6-6-10-12-10s-12 4-12 11c0 7 6 10 12 12s12 5 12 12c0 7-6 13-12 13s-12-4-12-10" stroke="url(#slg2)" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+    </svg>
+    <h1>AURA</h1>
+    <div class="s-tag">SIGN TO SPEECH</div>
+    <div class="s-desc">Show hand gestures to the camera.<br>Hold each sign for 1.2 seconds to confirm.<br>Your signs are spoken aloud in real time.</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px;width:320px">
+      <label style="font-family:Orbitron,sans-serif;font-size:.46rem;letter-spacing:4px;color:rgba(0,245,255,0.45)">ENTER YOUR NAME</label>
+      <input id="user-name" type="text" placeholder="Enter your name here"
+        style="width:100%;background:rgba(0,12,28,0.9);border:1px solid rgba(0,245,255,0.3);
+        color:#00f5ff;font-family:Share Tech Mono,monospace;font-size:.8rem;
+        padding:10px 14px;letter-spacing:2px;outline:none;text-align:center;
+        caret-color:#00f5ff"
+        onkeydown="if(event.key==='Enter')document.getElementById('btn-boot').click()"/>
+      <div style="font-size:.42rem;color:rgba(0,245,255,0.25);letter-spacing:2px">Your name will be used for personalized voice output</div>
+    </div>
+    <div id="load-status"></div>
+    <button class="btn-boot" id="btn-boot"><span>INITIALIZE</span></button>
+    <div id="err-txt"></div>
+    <div class="s-footer">SYNTECXHUB · PROJECT 2 · ARKADYUTI BISWAS</div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+<script>
+"use strict";
+
+// ── PARTICLE SYSTEM DISABLED FOR FILMORA VIDEO COMPATIBILITY ──
+/* setInterval(()=>{
+  const p=document.createElement('div');
+  p.className='particle';
+  p.style.left=Math.random()*window.innerWidth+'px';
+  p.style.top=(window.innerHeight+20)+'px';
+  p.style.animationDuration=(2+Math.random()*4)+'s';
+  document.body.appendChild(p);
+  setTimeout(()=>p.remove(),6000);
+},450);
+*/
+
+// ── UI Sound Generators ──
+function playBeep(freq=440,duration=0.08){
+  try{
+    const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    const osc=ctx.createOscillator();
+    const gain=ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value=freq;
+    osc.type='sine';
+    gain.gain.value=.03;
+    osc.start();
+    osc.stop(ctx.currentTime+duration);
+  }catch(e){}
+}
+
+// ── Glow Pulsing Elements ──
+setInterval(()=>{
+  const title=document.querySelector('.hdr-title');
+  if(title){
+    title.style.textShadow='0 0 '+(10+Math.random()*20)+'px rgba(0,245,255,.7)';
+  }
+},500);
+
+// ── Cyber Cursor ──
+const CUR=document.getElementById('cur'),CUR2=document.getElementById('cur2');
+document.addEventListener('mousemove',e=>{
+  CUR.style.left=e.clientX+'px';CUR.style.top=e.clientY+'px';
+  CUR2.style.left=e.clientX+'px';CUR2.style.top=e.clientY+'px'
+});
+
+// ══════════════════════════════════════════════════
+//  SIGN DICTIONARY CONFIGURATION
+// ══════════════════════════════════════════════════
+const SIGNS = [
+  { id:'HELLO',        emoji:'🖐️', gesture:'Open Palm',       phrase:'Hello!',                      desc:'All 5 fingers open flat',   hold:1.2 },
+  { id:'MY_NAME',      emoji:'✌️', gesture:'Peace Sign',       phrase:'My name is Arkadyuti Biswas.',desc:'Index + middle spread',     hold:1.2 },
+  { id:'YES',          emoji:'☝️', gesture:'Index Only Up',    phrase:'Yes.',                        desc:'Only index finger up',      hold:1.0 },
+  { id:'NO',           emoji:'🤞', gesture:'Crossed Fingers',  phrase:'No.',                         desc:'Index + middle crossed',    hold:1.0 },
+  { id:'HOW_ARE_YOU',  emoji:'✊', gesture:'Fist',             phrase:'How are you?',                desc:'All fingers curled in',     hold:1.2 },
+  { id:'NICE_TO_MEET', emoji:'🤘', gesture:'Rock On',          phrase:'Nice to meet you.',           desc:'Index + pinky extended',    hold:1.2 },
+  { id:'SORRY',        emoji:'👌', gesture:'OK Sign',          phrase:'I am sorry.',                 desc:'Thumb and index touching', hold:1.1 },
+  { id:'BYE',          emoji:'🤙', gesture:'Pinky Up',         phrase:'Goodbye! Take care.',         desc:'Only pinky finger raised',  hold:1.0 },
+];
+
+// Mapping structure for custom text fingerspelling fallback translation
+const ALPHABET_EMOJIS = {
+  'a': '✊', 'b': '✋', 'c': '🤏', 'd': '☝️', 'e': '✊', 'f': '👌', 'g': '👉', 'h': '🫵',
+  'i': '🤙', 'j': '🤙', 'k': '✌️', 'l': '☝️', 'm': '👊', 'n': '👊', 'o': '👌', 'p': '🫵',
+  'q': '🤏', 'r': '🤞', 's': '✊', 't': '✊', 'u': '✌️', 'v': '✌️', 'w': '🖖', 'x': '☝️',
+  'y': '🤙', 'z': '👉'
+};
+
+// Compile dictionary mapping nodes onto sidebar container
+const signList = document.getElementById('sign-list');
+SIGNS.forEach(s => {
+  const d = document.createElement('div');
+  d.className = 'sign-item'; d.id = 'si-' + s.id;
+  d.innerHTML = `<div class="sign-gesture">${s.emoji}</div>
+    <div class="sign-info">
+      <div class="sign-name">${s.phrase}</div>
+      <div class="sign-phrase" style="color:rgba(0,245,255,0.5)">${s.gesture}</div>
+      <div class="sign-hold">Hold ${s.hold}s</div>
+    </div>`;
+  signList.appendChild(d);
+});
+
+// ══════════════════════════════════════════════════
+//  GEOMETRIC SKELETAL MATH ENGINE
+// ══════════════════════════════════════════════════
+function classifyToSign(lms) {
+  if (!lms || lms.length < 21) return null;
+  const y = i => lms[i].y, x = i => lms[i].x;
+  const iU = y(8)  < y(6);
+  const mU = y(12) < y(10);
+  const rU = y(16) < y(14);
+  const pU = y(20) < y(18);
+  const tOut = Math.abs(x(4) - x(2)) > 0.08;
+  const idMid = Math.hypot(x(8)-x(12), y(8)-y(12));
+  const pinch = Math.hypot(x(4)-x(8), y(4)-y(8)) < 0.055;
+  const allUp     = iU && mU && rU && pU;
+  const fist      = !iU && !mU && !rU && !pU && !tOut;
+  const pinkyUp = !iU && !mU && !rU && pU;
+  const okSign = pinch && mU && rU && pU;
+
+  if (okSign)                                             return 'SORRY';
+  if (allUp && tOut)                                      return 'HELLO';
+  if (pinkyUp)                                            return 'BYE';
+  if (iU && mU && !rU && !pU && !tOut && idMid > 0.055)  return 'MY_NAME';
+  if (iU && mU && !rU && !pU && !tOut && idMid <= 0.055) return 'NO';
+  if (iU && !mU && !rU && !pU && !tOut)                  return 'YES';
+  if (fist)                                               return 'HOW_ARE_YOU';
+  if (iU && !mU && !rU && pU && !tOut)                   return 'NICE_TO_MEET';
+  return null;
+}
+
+// ══════════════════════════════════════════════════
+//  APPLICATION STATES
+// ══════════════════════════════════════════════════
+let outputWords = '';
+let currentSignId = null;
+let lastConfirmedSignId = null; // Lock variable to prevent loop trigger spamming
+let holdStart = null;
+let holdProgress = 0;
+let latestLms = null;
+let confirmedSigns = [];
+let t2sInterval = null;
+
+const HIST = [], HL = 8;
+function smooth(g) {
+  HIST.push(g); if (HIST.length > HL) HIST.shift();
+  const c = {}; HIST.forEach(h => { c[h] = (c[h]||0)+1 });
+  const best = Object.entries(c).sort((a,b)=>b[1]-a[1])[0];
+  return best[1] >= 4 ? best[0] : null;
+}
+
+// ══════════════════════════════════════════════════
+//  CANVAS SKELETAL RENDERING PIPELINE
+// ══════════════════════════════════════════════════
+const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const TIPS = [4,8,12,16,20];
+const camCv = document.getElementById('cam-canvas');
+const camCtx = camCv.getContext('2d');
+
+function resizeCam() {
+  const box = document.getElementById('cam-box');
+  if(box) { camCv.width = box.offsetWidth; camCv.height = box.offsetHeight; }
+}
+
+function drawHand(lms) {
+  camCtx.clearRect(0,0,camCv.width,camCv.height);
+  if (!lms) return;
+  const w = camCv.width, h = camCv.height;
+  const pts = lms.map(l => ({ x: l.x*w, y: l.y*h }));
+
+  CONN.forEach(([a,b]) => {
+    camCtx.beginPath(); camCtx.moveTo(pts[a].x,pts[a].y); camCtx.lineTo(pts[b].x,pts[b].y);
+    camCtx.strokeStyle = currentSignId ? 'rgba(0,255,136,0.45)' : 'rgba(0,245,255,0.38)';
+    camCtx.lineWidth = 1.5; camCtx.stroke();
+  });
+
+  pts.forEach((p,i) => {
+    const tip = TIPS.includes(i);
+    camCtx.shadowBlur = tip ? 14 : 6;
+    camCtx.shadowColor = tip ? (currentSignId?'#00ff88':'#ff00cc') : '#00f5ff';
+    camCtx.beginPath(); camCtx.arc(p.x, p.y, tip?6:3.5, 0, Math.PI*2);
+    camCtx.fillStyle = tip ? (currentSignId?'rgba(0,255,136,0.9)':'rgba(255,0,200,0.9)') : 'rgba(0,200,255,0.75)';
+    camCtx.fill(); camCtx.shadowBlur = 0;
+    if (tip) {
+      const pulse = 9 + Math.sin(Date.now()/210)*3;
+      camCtx.beginPath(); camCtx.arc(p.x,p.y,pulse,0,Math.PI*2);
+      camCtx.strokeStyle = currentSignId?'rgba(0,255,136,0.28)':'rgba(255,0,200,0.25)';
+      camCtx.lineWidth = 1; camCtx.stroke();
+    }
+  });
+
+  if (holdProgress > 0 && currentSignId) {
+    const wx = pts[0].x, wy = pts[0].y;
+    const angle = (holdProgress/100) * Math.PI*2 - Math.PI/2;
+    camCtx.beginPath(); camCtx.arc(wx, wy, 22, -Math.PI/2, angle);
+    camCtx.strokeStyle = '#00ff88'; camCtx.lineWidth = 3;
+    camCtx.shadowBlur = 10; camCtx.shadowColor = '#00ff88'; camCtx.stroke(); camCtx.shadowBlur = 0;
+  }
+}
+
+// ── NEON GRID RENDERING SYSTEM ──
+const bgCv = document.getElementById('cv-bg');
+const bgCtx = bgCv.getContext('2d');
+function resizeBg(){bgCv.width=innerWidth;bgCv.height=innerHeight}
+resizeBg(); window.addEventListener('resize',()=>{resizeBg();resizeCam()});
+
+let bgT=0;
+function drawBG() {
+  bgCtx.clearRect(0,0,bgCv.width,bgCv.height);
+  const g=bgCtx.createRadialGradient(bgCv.width/2,bgCv.height/2,0,bgCv.width/2,bgCv.height/2,bgCv.width*.7);
+  g.addColorStop(0,'rgba(0,12,30,1)'); g.addColorStop(1,'rgba(3,6,15,1)');
+  bgCtx.fillStyle=g; bgCtx.fillRect(0,0,bgCv.width,bgCv.height);
+  bgCtx.strokeStyle='rgba(0,245,255,0.028)'; bgCtx.lineWidth=1;
+  const sz=70,ox=bgT%sz;
+  for(let x=ox;x<bgCv.width;x+=sz){bgCtx.beginPath();bgCtx.moveTo(x,0);bgCtx.lineTo(x,bgCv.height);bgCtx.stroke()}
+  for(let y=ox;y<bgCv.height;y+=sz){bgCtx.beginPath();bgCtx.moveTo(0,y);bgCtx.lineTo(bgCv.width,y);bgCtx.stroke()}
+  bgT+=.08;
+}
+
+// ── UI OVERLAY ALERT TOASTS ──
+let notifyTimer;
+function aiNotify(msg, color='#00f5ff') {
+  playBeep(color==='#00ff88'?720:480,.06);
+  const notify = document.getElementById('ai-notify');
+  if(notify) {
+    notify.textContent = '◉ ' + msg;
+    notify.style.color = color;
+    notify.style.textShadow = `0 0 12px ${color}`;
+    notify.style.opacity = '1';
+    clearTimeout(notifyTimer);
+    notifyTimer = setTimeout(()=>notify.style.opacity='0', 2500);
+  }
+}
+
+// ── SPEECH PROCESSING TERMINAL INTERFACES ──
+function updateOutputDisplay() { document.getElementById('output-words').textContent = outputWords; }
+function addSpace() { outputWords += ' '; updateOutputDisplay(); }
+function clearOutput() {
+  outputWords = ''; lastConfirmedSignId = null; updateOutputDisplay();
+  aiNotify('OUTPUT CLEARED', '#ff2244');
+}
+
+function speakOutput() {
+  if (!outputWords.trim()) return;
+  const dText = outputWords.trim();
+  
+  window.speechSynthesis.cancel(); // Nuke the engine backlogs
+  
+  const interstateVoice = new SpeechSynthesisUtterance(dText);
+  interstateVoice.rate = 1.0; 
+  interstateVoice.pitch = 1.0; 
+  interstateVoice.volume = 1.0;
+  
+  const userSynthetics = speechSynthesis.getVoices();
+  if (userSynthetics.length > 0) { interstateVoice.voice = userSynthetics[0]; } // Zero network loading latency voice
+  
+  setTimeout(() => { window.speechSynthesis.speak(interstateVoice); }, 0);
+  
+  aiNotify('SPEAKING PLATFORM ARRAYS...', '#00ff88');
+  
+  const spLog = document.getElementById('spoken-log');
+  const tag = document.createElement('div'); tag.className='spoken-tag';
+  tag.textContent = dText.substring(0,40);
+  spLog.prepend(tag); while(spLog.children.length>4) spLog.removeChild(spLog.lastChild);
+}
+
+// ── 0MS LATENCY INSTANT ROUTING HOOK FOR RECORDING ──
+function confirmSign(signId) {
+  const sign = SIGNS.find(s=>s.id===signId);
+  if (!sign) return;
+
+  if (outputWords && !outputWords.endsWith(' ')) outputWords += ' ';
+  outputWords += sign.phrase;
+  updateOutputDisplay();
+
+  // INSTANT HARWARE CLOCK AUDIO BYPASS FOR RECORDINGS
+  window.speechSynthesis.cancel(); 
+  
+  const dynamicVocals = new SpeechSynthesisUtterance(sign.phrase);
+  dynamicVocals.rate = 1.05; // Tight timeline compression prevents recording drifts
+  dynamicVocals.pitch = 1.0;
+  dynamicVocals.volume = 1.0;
+  
+  const structuralAudios = window.speechSynthesis.getVoices();
+  if (structuralAudios.length > 0) { dynamicVocals.voice = structuralAudios[0]; } // Pull native local hardware asset immediately
+
+  // Immediate event loop execution to fire audio instantly
+  setTimeout(() => {
+    window.speechSynthesis.speak(dynamicVocals);
+  }, 0);
+
+  aiNotify('CONFIRMED: ' + sign.phrase, '#00ff88');
+  confirmedSigns.unshift(sign);
+  if (confirmedSigns.length > 5) confirmedSigns.pop();
+  updateRecentSigns();
+
+  const el = document.getElementById('si-'+signId);
+  if (el) { el.style.background='rgba(0,255,136,0.15)'; setTimeout(()=>el.style.background='',600) }
+}
+
+function updateRecentSigns() {
+  const el = document.getElementById('recent-list');
+  el.innerHTML = '';
+  confirmedSigns.forEach(s=>{
+    const tag=document.createElement('div'); tag.className='recent-tag';
+    tag.textContent=s.emoji+' '+s.id.replace(/_/g,' ');
+    el.appendChild(tag);
+  });
+}
+
+function updateDetectionHUD(signId, conf) {
+  const sign = SIGNS.find(s=>s.id===signId)||null;
+  document.getElementById('det-emoji').textContent = sign ? sign.emoji : '🤚';
+  document.getElementById('det-name').textContent = sign ? sign.phrase.substring(0,22) : 'WAITING...';
+  document.getElementById('det-name').style.color = sign ? '#00f5ff' : '#334455';
+  document.getElementById('det-name').style.textShadow = sign ? '0 0 16px #00f5ff' : 'none';
+  document.getElementById('det-phrase').textContent = sign ? sign.gesture : 'Show hand to camera';
+  document.getElementById('conf-fill').style.width = (conf*100)+'%';
+  document.getElementById('conf-pct').textContent = Math.round(conf*100)+'%';
+  document.querySelectorAll('.sign-item').forEach(e=>e.classList.remove('active'));
+  if (sign) { const el=document.getElementById('si-'+sign.id); if(el)el.classList.add('active') }
+}
+
+// ══════════════════════════════════════════════════
+//  TEXT-TO-SIGN TRANSLATOR ENGINE
+// ══════════════════════════════════════════════════
+function translateTextToSign() {
+  const inputEl = document.getElementById('t2s-input');
+  const displayVisual = document.getElementById('t2s-visual');
+  const displayLbl = document.getElementById('t2s-lbl');
+  
+  const text = inputEl.value.trim().toUpperCase();
+  if(!text) return;
+
+  clearInterval(t2sInterval);
+  playBeep(580, 0.1);
+
+  let translationSequence = [];
+  const words = text.split(/\s+/);
+
+  words.forEach(word => {
+    const parsedWord = word.replace(/[^A-Z]/g, "");
+    const matchingSign = SIGNS.find(s => s.phrase.toUpperCase().includes(parsedWord) || s.id === parsedWord);
+    
+    if (matchingSign) {
+      translationSequence.push({ visual: matchingSign.emoji, label: matchingSign.id.replace(/_/g, " ") });
+    } else {
+      for(let letter of word.toLowerCase()) {
+        if (ALPHABET_EMOJIS[letter]) {
+          translationSequence.push({ visual: ALPHABET_EMOJIS[letter], label: `LETTER: ${letter.toUpperCase()}` });
+        }
+      }
+    }
+    translationSequence.push({ visual: " ", label: "•" });
+  });
+
+  let step = 0;
+  displayVisual.style.color = 'var(--cyan)';
+  
+  t2sInterval = setInterval(() => {
+    if (step >= translationSequence.length) {
+      clearInterval(t2sInterval);
+      displayVisual.textContent = "⌨️";
+      displayLbl.textContent = "Translation Complete";
+      inputEl.value = "";
+      return;
+    }
+
+    const currentFrame = translationSequence[step];
+    displayVisual.textContent = currentFrame.visual;
+    displayLbl.textContent = currentFrame.label;
+    
+    if (currentFrame.visual !== " ") {
+      playBeep(880, 0.03);
+      displayVisual.style.transform = "scale(1.15)";
+      setTimeout(() => displayVisual.style.transform = "scale(1)", 150);
+    }
+    step++;
+  }, 750);
+}
+
+// ══════════════════════════════════════════════════
+//  GRAPHICS TIMELINE PROCESSING SYSTEM
+// ══════════════════════════════════════════════════
+let prevT=performance.now(), fc=0;
+
+function loop() {
+  const now = performance.now(); fc++;
+  if (now-prevT >= 600) {
+    const fps = Math.round(fc*1000/(now-prevT)); fc=0; prevT=now;
+    const fe=document.getElementById('fps-el'); fe.textContent=fps+' FPS';
+    fe.style.color=fps>=20?'rgba(0,245,255,0.45)':fps>=12?'#ffd700':'#ff2244';
+  }
+
+  drawBG();
+  drawHand(latestLms);
+
+  const rawSign = classifyToSign(latestLms);
+  const stableSign = smooth(rawSign);
+  const conf = stableSign ? Math.min(.95, .55 + (HIST.filter(h=>h===stableSign).length/HL)*.42) : 0;
+
+  updateDetectionHUD(stableSign, conf);
+
+  // GESTURE COOLDOWN LOCKOUT TRACKING LOGIC
+  if (stableSign && conf > 0.65) {
+    if (stableSign === lastConfirmedSignId) {
+      currentSignId = null;
+      holdStart = null;
+      holdProgress = 0;
+      document.getElementById('hold-fill').style.width = '0%';
+      document.getElementById('hold-pct').textContent = '0%';
+    } else {
+      const sign = SIGNS.find(s=>s.id===stableSign);
+      if (stableSign !== currentSignId) {
+        currentSignId = stableSign;
+        holdStart = now;
+        holdProgress = 0;
+      } else {
+        const elapsed = now - holdStart;
+        const required = (sign?.hold||1.2) * 1000;
+        holdProgress = Math.min(100, (elapsed/required)*100);
+        document.getElementById('hold-fill').style.width = holdProgress+'%';
+        document.getElementById('hold-pct').textContent = Math.round(holdProgress)+'%';
+        if (holdProgress >= 100) {
+          confirmSign(stableSign);
+          lastConfirmedSignId = stableSign; // Apply lockout lock key
+          currentSignId = null; holdStart = null; holdProgress = 0;
+          document.getElementById('hold-fill').style.width = '0%';
+          document.getElementById('hold-pct').textContent = '0%';
+        }
+      }
+    }
+  } else {
+    if (!stableSign) {
+      lastConfirmedSignId = null; // System released only when hand leaves field completely
+    }
+    currentSignId = null; holdStart = null; holdProgress = 0;
+    document.getElementById('hold-fill').style.width = '0%';
+    document.getElementById('hold-pct').textContent = '0%';
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// ══════════════════════════════════════════════════
+//  BOOTSTRAP ASYNC INITIALIZATION ENGINE
+// ══════════════════════════════════════════════════
+document.getElementById('btn-boot').addEventListener('click', async () => {
+  const nameInput = document.getElementById('user-name');
+  const userName  = nameInput ? nameInput.value.trim() : '';
+
+  if (!userName) {
+    nameInput.style.borderColor = '#ff2244';
+    nameInput.style.boxShadow = '0 0 14px rgba(255,34,68,0.35)';
+    nameInput.placeholder = '⚠ Name is required!';
+    nameInput.focus();
+    setTimeout(()=>{ nameInput.style.borderColor='rgba(0,245,255,0.3)'; nameInput.style.boxShadow=''; nameInput.placeholder='Enter your name here'; }, 2200);
+    return;
+  }
+
+  const unlockUtt = new SpeechSynthesisUtterance('System online');
+  unlockUtt.volume = 0.01; unlockUtt.rate = 1;
+  speechSynthesis.cancel(); speechSynthesis.speak(unlockUtt);
+
+  await new Promise(r=>setTimeout(r,300));
+  speechSynthesis.getVoices();
+
+  const myNameSign = SIGNS.find(s=>s.id==='MY_NAME');
+  if (myNameSign) {
+    myNameSign.phrase = 'My name is ' + userName + '.';
+    const el = document.getElementById('si-MY_NAME');
+    if (el) { const nm = el.querySelector('.sign-name'); if(nm) nm.textContent = myNameSign.phrase; }
+  }
+
+  const btn = document.getElementById('btn-boot');
+  const ls  = document.getElementById('load-status');
+  btn.style.display = 'none';
+  const msgs = ['INITIALIZING...','REQUESTING CAMERA...','LOADING MEDIAPIPE...','CALIBRATING...','SYSTEM READY'];
+  let bi = 0;
+  const bInt = setInterval(()=>{ ls.textContent = msgs[bi]||''; bi++; if(bi>=msgs.length) clearInterval(bInt); }, 500);
+
+  try {
+    // LOW-OVERHEAD HIGH FPS CONFIGURATION PROFILE
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:{
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        frameRate: { ideal: 30 },
+        facingMode: 'user'
+      }
+    });
+    
+    const vid = document.getElementById('video');
+    vid.srcObject = stream;
+    await new Promise(r=>{vid.onloadedmetadata=r}); vid.play();
+    vid.style.opacity = '1';
+
+    const hands = new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+    
+    // REDUCED MODEL COMPLEXITY FOR EXTENDED FRAME RECORDINGS
+    hands.setOptions({
+      maxNumHands: 1, 
+      modelComplexity: 0, 
+      minDetectionConfidence: 0.65, 
+      minTrackingConfidence: 0.60
+    });
+    
+    hands.onResults(r=>{ latestLms = r.multiHandLandmarks?.[0] || null; });
+
+    const cam = new Camera(vid, {onFrame:async()=>{ await hands.send({image:vid}); }, width:640, height:480});
+    await cam.start();
+
+    resizeCam();
+    clearInterval(bInt);
+
+    setTimeout(()=>{
+      const ss = document.getElementById('start-screen');
+      ss.style.transition = 'opacity .5s'; ss.style.opacity = '0';
+      setTimeout(()=>{
+        ss.style.display = 'none';
+        document.getElementById('status-pill').textContent = 'ONLINE';
+        document.getElementById('status-pill').style.color = '#00ff88';
+        aiNotify('AURA ONLINE · WELCOME ' + userName.toUpperCase(), '#00ff88');
+      }, 600);
+    }, 400);
+
+    loop();
+  } catch(e) {
+    clearInterval(bInt); ls.textContent = '';
+    const err = document.getElementById('err-txt');
+    err.textContent = '⚠ ' + (e.name==='NotAllowedError' ? 'Camera denied. Allow access and retry.' : 'Error: '+e.message);
+    err.style.display = 'block';
+    btn.style.display = 'block';
+    btn.querySelector('span').textContent = 'RETRY';
+  }
+});
+</script>
+</body>
+</html>
